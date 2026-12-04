@@ -1,67 +1,122 @@
-"""Helper functions shared by the Streamlit app (feature building, prediction, fallback training)."""
-import json
-import numpy as np
-import pandas as pd
-import joblib
+            "Add both packages to requirements.txt."
+        ) from exc
 
-CATEGORIES = {
-    'gender': ['Female', 'Male', 'Other'],
-    'region': ['Central', 'East', 'North', 'South', 'West', 'Unknown'],
-    'employment_type': ['Salaried', 'Self-Employed', 'Unemployed', 'Retired', 'Student', 'Unknown'],
-}
-RS = 42
+    # Resolve both files relative to this utils.py file.
+    dataset_path = _find_file(csv_path)
+    config_file = _find_file(config_path, required=False)
 
+    try:
+        df = pd.read_csv(dataset_path)
+    except Exception as exc:
+        raise RuntimeError(f"Could not read dataset '{dataset_path}': {exc}") from exc
 
-def build_feature_row(inputs: dict, columns: list) -> pd.DataFrame:
-    """Turn the raw form inputs into the exact one-hot encoded column layout used in training."""
-    row = {}
-    for col in columns:
-        matched = False
-        for cat in CATEGORIES:
-            if col.startswith(cat + '_'):
-                row[col] = int(inputs[cat] == col[len(cat) + 1:])
-                matched = True
-                break
-        if not matched:
-            row[col] = inputs[col]
-    return pd.DataFrame([row], columns=columns)
+    required_columns = {
+        "risk_status", "customer_id", "last_transaction_date",
+        *CATEGORIES.keys(),
+    }
+    missing_columns = sorted(required_columns.difference(df.columns))
+    if missing_columns:
+        raise ValueError(
+            "Dataset is missing required columns: " + ", ".join(missing_columns)
+        )
 
+    df["last_transaction_date"] = pd.to_datetime(
+        df["last_transaction_date"], errors="coerce"
+    )
+    if df["last_transaction_date"].notna().sum() == 0:
+        raise ValueError("Dataset has no valid last_transaction_date values.")
 
-def predict_probability(artifact: dict, inputs: dict) -> float:
-    X = build_feature_row(inputs, artifact['columns'])
-    X = artifact['scaler'].transform(X)
-    X = artifact['imputer'].transform(X)
-    return float(artifact['model'].predict_proba(X)[0, 1])
+    ref_date = df["last_transaction_date"].max()
+    df["days_since_last_txn"] = (
+        ref_date - df["last_transaction_date"]
+    ).dt.days
 
+    y = df["risk_status"]
+    X = df.drop(
+        columns=["risk_status", "customer_id", "last_transaction_date"]
+    )
 
-def fit_fallback(csv_path='Risk_Alert_Classifier_Dataset_4600.csv', config_path='results/final_config.json') -> dict:
-    """Re-train 'Logistic + SMOTE' from the CSV if model.pkl cannot be loaded (e.g. scikit-learn version mismatch)."""
-    from sklearn.model_selection import train_test_split
-    from sklearn.preprocessing import StandardScaler
-    from sklearn.impute import KNNImputer
-    from sklearn.linear_model import LogisticRegression
-    from imblearn.over_sampling import SMOTE
+    X[list(CATEGORIES)] = X[list(CATEGORIES)].fillna("Unknown")
+    X = pd.get_dummies(
+        X, columns=list(CATEGORIES), drop_first=True, dtype=int
+    )
 
-    cfg = json.load(open(config_path))
-    df = pd.read_csv(csv_path)
-    df['last_transaction_date'] = pd.to_datetime(df['last_transaction_date'])
-    df['days_since_last_txn'] = (df['last_transaction_date'].max() - df['last_transaction_date']).dt.days
-    y = df['risk_status']
-    X = df.drop(columns=['risk_status', 'customer_id', 'last_transaction_date'])
-    cats = list(CATEGORIES)
-    X[cats] = X[cats].fillna('Unknown')
-    X = pd.get_dummies(X, columns=cats, drop_first=True, dtype=int)
-    X_train, _, y_train, _ = train_test_split(X, y, test_size=0.2, stratify=y, random_state=RS)
-    scaler = StandardScaler(); Xs = scaler.fit_transform(X_train)
-    imputer = KNNImputer(n_neighbors=5); Xi = imputer.fit_transform(Xs)
-    Xr, yr = SMOTE(random_state=RS).fit_resample(Xi, y_train.values)
-    model = LogisticRegression(max_iter=1000, random_state=RS).fit(Xr, yr)
-    return {'model': model, 'scaler': scaler, 'imputer': imputer, 'columns': X.columns.tolist(),
-            'threshold': cfg['threshold'], 'ref_date': cfg['ref_date'], 'model_name': 'Logistic + SMOTE (re-trained)'}
+    if y.nunique() < 2:
+        raise ValueError("The risk_status column must contain at least two classes.")
+
+    X_train, _, y_train, _ = train_test_split(
+        X, y, test_size=0.2, stratify=y, random_state=RS
+    )
+
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X_train)
+
+    imputer = KNNImputer(n_neighbors=5)
+    X_imputed = imputer.fit_transform(X_scaled)
+
+    X_resampled, y_resampled = SMOTE(random_state=RS).fit_resample(
+        X_imputed, y_train.to_numpy()
+    )
+    model = LogisticRegression(
+        max_iter=1000, random_state=RS
+    ).fit(X_resampled, y_resampled)
+
+    # Configuration is optional: use safe defaults if it is not in the repo.
+    threshold = 0.5
+    if config_file is not None:
+        try:
+            with config_file.open("r", encoding="utf-8") as file:
+                cfg = json.load(file)
+            threshold = float(cfg.get("threshold", threshold))
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Could not read a valid configuration file at '{config_file}': {exc}"
+            ) from exc
+
+    return {
+        "model": model,
+        "scaler": scaler,
+        "imputer": imputer,
+        "columns": X.columns.tolist(),
+        "threshold": threshold,
+        "ref_date": str(ref_date.date()),
+        "model_name": "Logistic + SMOTE (re-trained fallback)",
+    }
 
 
 def load_artifact() -> dict:
+    """Load the saved model, or train a fallback if model.pkl is unavailable."""
+    model_path = _find_file("model.pkl", required=False)
+
+    if model_path is not None:
+        try:
+            artifact = joblib.load(model_path)
+            required_keys = {"model", "scaler", "imputer", "columns"}
+            missing = required_keys.difference(artifact)
+            if missing:
+                raise ValueError(
+                    "model.pkl is missing required artifact keys: "
+                    + ", ".join(sorted(missing))
+                )
+            return artifact
+        except Exception as exc:
+            print(
+                f"Could not load model artifact at '{model_path}': {exc}. "
+                "Attempting fallback training."
+            )
+    else:
+        print(
+            f"No model.pkl found under '{BASE_DIR}'. "
+            "Attempting fallback training."
+        )
+
     try:
-        return joblib.load('model.pkl')
-    except Exception:
         return fit_fallback()
+    except Exception as exc:
+        raise RuntimeError(
+            "The saved model could not be loaded and fallback training failed. "
+            "Check that the dataset CSV is committed to the repository and that "
+            "requirements.txt includes pandas, joblib, scikit-learn, and "
+            "imbalanced-learn. Original error: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
