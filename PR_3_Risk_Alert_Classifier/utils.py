@@ -1,3 +1,99 @@
+"""Helper functions shared by the Streamlit app.
+
+All project files are resolved relative to this file, not the process working
+directory. This makes the app more reliable on Streamlit Community Cloud.
+"""
+import json
+from pathlib import Path
+
+import joblib
+import pandas as pd
+
+CATEGORIES = {
+    "gender": ["Female", "Male", "Other"],
+    "region": ["Central", "East", "North", "South", "West", "Unknown"],
+    "employment_type": [
+        "Salaried", "Self-Employed", "Unemployed", "Retired", "Student", "Unknown"
+    ],
+}
+RS = 42
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def _find_file(filename: str, extra_candidates=None, required: bool = True):
+    """Find a project file using paths anchored to this module."""
+    candidates = [BASE_DIR / filename]
+    if extra_candidates:
+        candidates.extend(Path(p) for p in extra_candidates)
+
+    # Also allow the repository root when this module is in a subdirectory.
+    candidates.extend(parent / filename for parent in BASE_DIR.parents)
+
+    checked = []
+    for candidate in candidates:
+        candidate = candidate.resolve()
+        if candidate not in checked:
+            checked.append(candidate)
+            if candidate.is_file():
+                return candidate
+
+    if required:
+        checked_text = "\n".join(f"  - {p}" for p in checked)
+        raise FileNotFoundError(
+            f"Required file '{filename}' was not found. Checked:\n{checked_text}\n"
+            "Make sure the file is committed to your GitHub repository."
+        )
+    return None
+
+
+def build_feature_row(inputs: dict, columns: list) -> pd.DataFrame:
+    """Build one input row in the exact one-hot encoded training-column order."""
+    row = {}
+    for col in columns:
+        matched = False
+        for category in CATEGORIES:
+            prefix = category + "_"
+            if col.startswith(prefix):
+                if category not in inputs:
+                    raise KeyError(
+                        f"Missing input '{category}' required to build feature '{col}'."
+                    )
+                row[col] = int(inputs[category] == col[len(prefix):])
+                matched = True
+                break
+
+        if not matched:
+            if col not in inputs:
+                raise KeyError(
+                    f"Missing input '{col}' required by the trained model."
+                )
+            row[col] = inputs[col]
+
+    return pd.DataFrame([row], columns=columns)
+
+
+def predict_probability(artifact: dict, inputs: dict) -> float:
+    """Return the model's probability for the positive class."""
+    X = build_feature_row(inputs, artifact["columns"])
+    X = artifact["scaler"].transform(X)
+    X = artifact["imputer"].transform(X)
+    return float(artifact["model"].predict_proba(X)[0, 1])
+
+
+def fit_fallback(
+    csv_path="Risk_Alert_Classifier_Dataset_4600.csv",
+    config_path="results/final_config.json",
+) -> dict:
+    """Train the fallback Logistic Regression + SMOTE model from the project CSV."""
+    try:
+        from sklearn.model_selection import train_test_split
+        from sklearn.preprocessing import StandardScaler
+        from sklearn.impute import KNNImputer
+        from sklearn.linear_model import LogisticRegression
+        from imblearn.over_sampling import SMOTE
+    except ImportError as exc:
+        raise ImportError(
+            "Fallback training requires scikit-learn and imbalanced-learn. "
             "Add both packages to requirements.txt."
         ) from exc
 
