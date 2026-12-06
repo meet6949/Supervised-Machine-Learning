@@ -1,0 +1,133 @@
+{
+  "data_source": "SYNTHETIC replica of the Kaggle dataset (creditcard.csv not found)",
+  "n_rows_full": 284807,
+  "n_fraud_full": 492,
+  "sample_rows": 50000,
+  "sample_frauds": 86,
+  "train_rows": 40000,
+  "train_frauds": 69,
+  "test_rows": 10000,
+  "test_frauds": 17,
+  "best_lr_strategy": "SMOTE",
+  "scale_pos_weight": 578.7101449275362,
+  "best_params": {
+    "subsample": 1.0,
+    "n_estimators": 300,
+    "max_depth": 6,
+    "learning_rate": 0.05,
+    "colsample_bytree": 0.8
+  },
+  "best_cv_pr_auc": 0.9248624961480237,
+  "threshold_f1": 0.028304222971200943,
+  "threshold_recall90": 1.850677654147148e-05,
+  "final_table": [
+    {
+      "Model": "Logistic Regression (SMOTE)",
+      "Precision (Fraud)": 0.1643835616438356,
+      "Recall (Fraud)": 0.7058823529411765,
+      "F1 (Fraud)": 0.26666666666666666,
+      "PR-AUC": 0.7040419552082982,
+      "Threshold": 0.5
+    },
+    {
+      "Model": "Random Forest (default threshold)",
+      "Precision (Fraud)": 1.0,
+      "Recall (Fraud)": 0.5882352941176471,
+      "F1 (Fraud)": 0.7407407407407407,
+      "PR-AUC": 0.8069781891311303,
+      "Threshold": 0.5
+    },
+    {
+      "Model": "XGBoost Baseline (default threshold)",
+      "Precision (Fraud)": 1.0,
+      "Recall (Fraud)": 0.7647058823529411,
+      "F1 (Fraud)": 0.8666666666666667,
+      "PR-AUC": 0.8138555356131844,
+      "Threshold": 0.5
+    },
+    {
+      "Model": "XGBoost Tuned (threshold 0.5)",
+      "Precision (Fraud)": 1.0,
+      "Recall (Fraud)": 0.7058823529411765,
+      "F1 (Fraud)": 0.8275862068965517,
+      "PR-AUC": 0.8403823271058701,
+      "Threshold": 0.5
+    },
+    {
+      "Model": "XGBoost Tuned (F1-optimal threshold)",
+      "Precision (Fraud)": 0.875,
+      "Recall (Fraud)": 0.8235294117647058,
+      "F1 (Fraud)": 0.8484848484848485,
+      "PR-AUC": 0.8403823271058701,
+      "Threshold": 0.028304222971200943
+    },
+    {
+      "Model": "XGBoost Tuned (Recall \u2265 0.90 threshold)",
+      "Precision (Fraud)": 0.0068669527896995704,
+      "Recall (Fraud)": 0.9411764705882353,
+      "F1 (Fraud)": 0.013634426927993182,
+      "PR-AUC": 0.8403823271058701,
+      "Threshold": 1.850677654147148e-05
+    }
+  ],
+  "cost_table": [
+    {
+      "Threshold": 0.1,
+      "Label": "",
+      "TP": 12,
+      "FP": 1,
+      "FN": 5,
+      "Money Saved (\u20b9)": 54000,
+      "Investigation Cost (\u20b9)": 1950,
+      "Money Lost (\u20b9)": 22500,
+      "Net Benefit (\u20b9)": 52050
+    },
+    {
+      "Threshold": 0.2,
+      "Label": "",
+      "TP": 12,
+      "FP": 0,
+      "FN": 5,
+      "Money Saved (\u20b9)": 54000,
+      "Investigation Cost (\u20b9)": 1800,
+      "Money Lost (\u20b9)": 22500,
+      "Net Benefit (\u20b9)": 52200
+    },
+    {
+      "Threshold": 0.3,
+      "Label": "",
+      "TP": 12,
+      "FP": 0,
+      "FN": 5,
+      "Money Saved (\u20b9)": 54000,
+      "Investigation Cost (\u20b9)": 1800,
+      "Money Lost (\u20b9)": 22500,
+      "Net Benefit (\u20b9)": 52200
+    },
+    {
+      "Threshold": 0.5,
+      "Label": "default",
+      "TP": 12,
+      "FP": 0,
+      "FN": 5,
+      "Money Saved (\u20b9)": 54000,
+      "Investigation Cost (\u20b9)": 1800,
+      "Money Lost (\u20b9)": 22500,
+      "Net Benefit (\u20b9)": 52200
+    },
+    {
+      "Threshold": 0.028,
+      "Label": "F1-optimal",
+      "TP": 14,
+      "FP": 2,
+      "FN": 3,
+      "Money Saved (\u20b9)": 63000,
+      "Investigation Cost (\u20b9)": 2400,
+      "Money Lost (\u20b9)": 13500,
+      "Net Benefit (\u20b9)": 60600
+    }
+  ],
+  "net_benefit_f1_test": 60600.0,
+  "net_benefit_per_50k": 303000.0,
+  "best_threshold_by_net_benefit": 0.028
+}
